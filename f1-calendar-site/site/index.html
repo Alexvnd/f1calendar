@@ -64,6 +64,10 @@ li .no{font:700 1.15rem/1.3 var(--display);color:var(--muted)}
 li .nm{font-weight:600}
 li .tm{grid-column:2;color:var(--muted);font-size:.9rem}
 .sp{font-size:.8rem;font-weight:600;background:var(--flag);padding:.05rem .4rem;border-radius:3px;margin-left:.35rem;color:var(--ink)}
+details.howto .howto-body{padding-top:.75rem;font-size:.95rem}
+details.howto p{margin:.4rem 0}
+details.howto ol.plain{list-style:decimal;margin:.5rem 0 .25rem;padding-left:1.3rem}
+details.howto ol.plain li{display:list-item;grid-template-columns:none;column-gap:0;padding:.3rem 0;border-bottom:0}
 footer{margin:2rem 1.25rem 0;color:var(--muted);font-size:.8rem}
 noscript{display:block;padding:1rem 1.25rem}
 </style>
@@ -113,6 +117,226 @@ noscript{display:block;padding:1rem 1.25rem}
     </div>
     <p class="done" id="done" role="status"></p>
   </section>
+
+    <details class="howto">
+    <summary>Другой календарь (Яндекс и прочие)</summary>
+    <div class="howto-body">
+      <p>Почти любой календарь умеет подписываться по ссылке. Ссылку на ваш вариант даёт кнопка «Добавить в календарь».</p>
+      <ol class="plain">
+        <li>Нажмите <b>«Добавить в календарь»</b> и скопируйте ссылку кнопкой «Скопировать».</li>
+        <li><b>Яндекс Календарь:</b> откройте calendar.yandex.ru → шестерёнка «Настройки» → «Календари» → «Добавить календарь» → «По ссылке» → вставьте ссылку → «Добавить».</li>
+        <li><b>Другие приложения</b> (Samsung Calendar, Thunderbird и т.п.): в настройках найдите «Добавить календарь по URL» (или «Подписаться») и вставьте ссылку.</li>
+      </ol>
+      <p class="note">Подписка обновляется сама: если время сессий изменится, приложение подтянет новое расписание, обычно в течение суток.</p>
+    </div>
+  </details>
+
+<details>
+    <summary>Все 24 этапа</summary>
+    <ol id="list"></ol>
+  </details>
+
+  <footer>Расписание обновляется автоматически. Подписанный календарь подтягивает изменения сам, обычно в течение суток.</footer>
+</main>
+
+<script src="data.js"></script>
+<script>
+(function(){
+  var F1=window.F1;
+  var tzName="";
+  try{tzName=Intl.DateTimeFormat().resolvedOptions().timeZone||""}catch(e){}
+  var fmtDay=new Intl.DateTimeFormat("ru-RU",{weekday:"long",day:"numeric",month:"long"});
+  var fmtTime=new Intl.DateTimeFormat("ru-RU",{hour:"2-digit",minute:"2-digit"});
+  var fmtShort=new Intl.DateTimeFormat("ru-RU",{weekday:"short",day:"numeric",month:"long"});
+  var fmtZone=new Intl.DateTimeFormat("ru-RU",{timeZoneName:"short"});
+  function zoneShort(d){var p=fmtZone.formatToParts(d).filter(function(x){return x.type==="timeZoneName"})[0];return p?p.value:""}
+  function cap(s){return s.charAt(0).toUpperCase()+s.slice(1)}
+  function plural(n,a,b,c){var m=n%10,h=n%100;return (m===1&&h!==11)?a:(m>=2&&m<=4&&(h<10||h>=20))?b:c}
+  function $(id){return document.getElementById(id)}
+
+  /* Шапка: ближайшая гонка */
+  var now=new Date(),GP_MIN=120;
+  var races=F1.races.map(function(r){return {r:r,start:new Date(r.gp)}});
+  var next=races.filter(function(g){return g.start.getTime()+GP_MIN*60000>now.getTime()})[0];
+  if(next){
+    var d=next.start;
+    $("when").textContent=cap(fmtDay.format(d))+", "+fmtTime.format(d);
+    var days=Math.ceil((d.getTime()-now.getTime())/86400000);
+    var left=days>0?" Через "+days+" "+plural(days,"день","дня","дней")+".":"";
+    $("where").textContent=(now<races[0].start?"Первая гонка: ":"Ближайшая гонка: ")+"Гран-при "+next.r.name+", "+next.r.city+"."+left;
+  }else{
+    $("when").textContent="Сезон завершён";
+    $("where").textContent="Последняя гонка "+F1.year+" года уже прошла.";
+  }
+  $("tz").textContent="Время показано по вашему поясу: "+(tzName||"определён по устройству")+(next?" ("+zoneShort(next.start)+")":"");
+
+  /* Описания вариантов */
+  var texts={race:"Только воскресный заезд",quali:"Квалификации, спринтовые уикенды и гонки",all:"Практики, квалификации, спринты и гонки"};
+  ["race","quali","all"].forEach(function(v){
+    var n=F1.counts[v];
+    $("d-"+v).textContent=texts[v]+": "+n+" "+plural(n,"событие","события","событий");
+  });
+
+  /* Список этапов */
+  races.forEach(function(g){
+    var r=g.r,li=document.createElement("li");
+    var no=document.createElement("span");no.className="no";no.textContent=r.round;
+    var nm=document.createElement("span");nm.className="nm";nm.textContent=r.name+", "+r.city;
+    if(r.sprint){var sp=document.createElement("span");sp.className="sp";sp.textContent="спринт";nm.appendChild(sp)}
+    var tm=document.createElement("span");tm.className="tm";tm.textContent=(r.tbc?"Время уточняется. ":"")+"Гонка: "+fmtShort.format(g.start)+", "+fmtTime.format(g.start);
+    li.appendChild(no);li.appendChild(nm);li.appendChild(tm);$("list").appendChild(li);
+  });
+
+  /* Подписка */
+  var ua=navigator.userAgent||"";
+  var isApple=/iPhone|iPad|iPod|Macintosh/.test(ua);
+  var isAndroid=/Android/.test(ua);
+  var publicHost=/^https?:$/.test(location.protocol)&&!/^(localhost|127\.|\[::1\])/.test(location.hostname);
+
+  function fileUrl(){
+    var v=document.querySelector('input[name="v"]:checked').value;
+    var a=$("alarm").value;
+    return new URL("calendars/f1-"+F1.year+"-"+v+"-a"+a+".ics",location.href).href;
+  }
+  function refresh(){
+    var https=fileUrl();
+    var webcal=https.replace(/^https?:/,"webcal:");
+    var name="Формула 1 "+F1.year;
+    $("t-apple").href=webcal;
+    $("t-google").href="https://calendar.google.com/calendar/render?cid="+encodeURIComponent(webcal);
+    $("t-outlook").href="https://outlook.live.com/calendar/0/addfromweb?url="+encodeURIComponent(https)+"&name="+encodeURIComponent(name);
+    $("t-file").href=https;
+<html lang="ru">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Календарь Формулы 1 на 2027 год</title>
+<meta name="description" content="Добавьте расписание Формулы 1 сезона 2027 в свой календарь: время покажется по вашему часовому поясу и будет обновляться само.">
+<meta name="theme-color" content="#12263A">
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link href="https://fonts.googleapis.com/css2?family=Barlow+Condensed:wght@600;700&display=swap" rel="stylesheet">
+<style>
+:root{
+  --bg:#EDEFF1; --paper:#FFFFFF; --ink:#12263A; --muted:#546576; --line:#CBD2D9;
+  --flag:#FFD400; --focus:#0B5FFF;
+  --display:"Barlow Condensed","Arial Narrow","Roboto Condensed",system-ui,sans-serif;
+  --body:system-ui,-apple-system,"Segoe UI",Roboto,"Helvetica Neue",Arial,sans-serif;
+}
+*{box-sizing:border-box}
+html{-webkit-text-size-adjust:100%}
+body{margin:0;background:var(--bg);color:var(--ink);font:400 1rem/1.5 var(--body)}
+main{max-width:34rem;margin:0 auto;padding:0 0 3rem}
+h1,h2{font-family:var(--display);font-weight:700;margin:0;line-height:1.05}
+.hero{background:var(--ink);color:#fff;padding:2rem 1.25rem 1.75rem}
+.hero h1{font-size:1.5rem;font-weight:600;color:#C9D4DF;margin-bottom:1.25rem}
+.when{font-family:var(--display);font-weight:700;font-size:clamp(2.6rem,13vw,3.8rem);line-height:1;color:var(--flag);margin:0}
+.where{font-size:1.125rem;margin:.6rem 0 0}
+.tz{font-size:.9rem;color:#C9D4DF;margin:1.25rem 0 0;padding-top:.9rem;border-top:1px solid #35506B}
+section{padding:1.75rem 1.25rem 0}
+fieldset{border:0;margin:0;padding:0;display:grid;gap:.6rem}
+legend{padding:0;margin-bottom:.9rem;font:700 1.6rem/1.05 var(--display)}
+.opt{position:relative;display:block}
+.opt input{position:absolute;opacity:0;inset:0;width:100%;height:100%;margin:0;cursor:pointer}
+.opt .card{display:block;background:var(--paper);border:2px solid var(--line);border-left-width:8px;border-radius:4px;padding:.8rem 1rem}
+.opt .t{display:block;font-weight:700;font-size:1.05rem}
+.opt .d{display:block;color:var(--muted);font-size:.9rem;margin-top:.15rem}
+.opt input:checked + .card{border-color:var(--ink);border-left-color:var(--flag);background:#FFFDF0}
+.opt input:focus-visible + .card{outline:3px solid var(--focus);outline-offset:2px}
+.row{display:flex;align-items:center;justify-content:space-between;gap:1rem;margin-top:1rem}
+.row label{font-weight:600}
+select{font:inherit;padding:.55rem .7rem;border:2px solid var(--line);border-radius:4px;background:var(--paper);color:var(--ink);min-width:9.5rem}
+select:focus-visible,button:focus-visible,summary:focus-visible,a:focus-visible,input:focus-visible{outline:3px solid var(--focus);outline-offset:2px}
+button.main{display:block;width:100%;margin-top:1.4rem;font:700 1.5rem/1 var(--display);padding:1rem;border:2px solid var(--ink);border-radius:4px;background:var(--flag);color:var(--ink);cursor:pointer}
+button.main:active{transform:translateY(1px)}
+.sheet{margin-top:1rem;background:var(--paper);border:2px solid var(--ink);border-radius:4px;padding:1rem}
+.sheet[hidden]{display:none}
+.sheet h2{font-size:1.4rem;margin-bottom:.25rem}
+.sheet .sub{color:var(--muted);font-size:.9rem;margin:0 0 .8rem}
+.targets{display:grid;gap:.5rem}
+.targets a{display:block;padding:.75rem .9rem;border:2px solid var(--line);border-radius:4px;color:var(--ink);text-decoration:none;font-weight:700}
+.targets a small{display:block;font-weight:400;color:var(--muted);font-size:.85rem}
+.targets a.rec{border-color:var(--ink);border-left:8px solid var(--flag)}
+.targets a[aria-disabled="true"]{opacity:.45;pointer-events:none}
+.copy{display:flex;gap:.5rem;margin-top:.9rem}
+.copy input{flex:1;min-width:0;font:inherit;font-size:.85rem;padding:.55rem .6rem;border:2px solid var(--line);border-radius:4px;background:#F7F8F9;color:var(--ink)}
+.copy button{font:inherit;font-weight:700;padding:.55rem .9rem;border:2px solid var(--ink);border-radius:4px;background:var(--paper);color:var(--ink);cursor:pointer}
+.note{color:var(--muted);font-size:.85rem;margin:.8rem 0 0}
+.done{font-weight:600;margin:.6rem 0 0;min-height:1.5em}
+details{margin:2rem 1.25rem 0;border-top:1px solid var(--line);padding-top:1rem}
+summary{cursor:pointer;font:700 1.25rem/1.2 var(--display)}
+details.howto .howto-body{padding-top:.75rem;font-size:.95rem}
+details.howto p{margin:.4rem 0}
+details.howto ol.plain{list-style:decimal;margin:.5rem 0 .25rem;padding-left:1.3rem}
+details.howto ol.plain li{display:list-item;grid-template-columns:none;column-gap:0;padding:.3rem 0;border-bottom:0}
+ol{list-style:none;margin:.9rem 0 0;padding:0}
+li{display:grid;grid-template-columns:2rem 1fr;column-gap:.5rem;padding:.55rem 0;border-bottom:1px solid var(--line)}
+li .no{font:700 1.15rem/1.3 var(--display);color:var(--muted)}
+li .nm{font-weight:600}
+li .tm{grid-column:2;color:var(--muted);font-size:.9rem}
+.sp{font-size:.8rem;font-weight:600;background:var(--flag);padding:.05rem .4rem;border-radius:3px;margin-left:.35rem;color:var(--ink)}
+footer{margin:2rem 1.25rem 0;color:var(--muted);font-size:.8rem}
+noscript{display:block;padding:1rem 1.25rem}
+</style>
+</head>
+<body>
+<main>
+  <header class="hero">
+    <h1>Формула 1, сезон 2027</h1>
+    <p class="when" id="when">&nbsp;</p>
+    <p class="where" id="where">Загружаем расписание</p>
+    <p class="tz" id="tz"></p>
+  </header>
+  <noscript>Для работы страницы нужен JavaScript.</noscript>
+
+  <section>
+    <fieldset>
+      <legend>Что добавить в календарь</legend>
+      <label class="opt"><input type="radio" name="v" value="race" checked><span class="card"><span class="t">Только гонки</span><span class="d" id="d-race"></span></span></label>
+      <label class="opt"><input type="radio" name="v" value="quali"><span class="card"><span class="t">Квалификации, спринты и гонки</span><span class="d" id="d-quali"></span></span></label>
+      <label class="opt"><input type="radio" name="v" value="all"><span class="card"><span class="t">Весь уикенд</span><span class="d" id="d-all"></span></span></label>
+    </fieldset>
+    <div class="row">
+      <label for="alarm">Напомнить</label>
+      <select id="alarm">
+        <option value="0">Не напоминать</option>
+        <option value="30" selected>За 30 минут</option>
+        <option value="60">За 1 час</option>
+        <option value="1440">За 1 день</option>
+      </select>
+    </div>
+    <button type="button" class="main" id="add" aria-expanded="false" aria-controls="sheet">Добавить в календарь</button>
+
+    <div class="sheet" id="sheet" hidden>
+      <h2>Куда добавить</h2>
+      <p class="sub">Календарь подписывается на расписание и обновляется сам.</p>
+      <div class="targets" id="targets">
+        <a id="t-apple" href="#">Apple Календарь<small>iPhone, iPad, Mac</small></a>
+        <a id="t-google" href="#" target="_blank" rel="noopener">Google Календарь<small>Android и браузер: откроется Google, подтвердите добавление</small></a>
+        <a id="t-outlook" href="#" target="_blank" rel="noopener">Outlook<small>Outlook.com в браузере</small></a>
+        <a id="t-file" href="#" download>Скачать файл .ics<small>Одноразово, без автообновления</small></a>
+      </div>
+      <div class="copy">
+        <input id="url" type="text" readonly aria-label="Ссылка на календарь">
+        <button type="button" id="copy">Скопировать</button>
+      </div>
+      <p class="note" id="note"></p>
+    </div>
+    <p class="done" id="done" role="status"></p>
+  </section>
+
+  <details class="howto">
+    <summary>Другой календарь (Яндекс и прочие)</summary>
+    <div class="howto-body">
+      <p>Почти любой календарь умеет подписываться по ссылке. Ссылку на ваш вариант даёт кнопка «Добавить в календарь».</p>
+      <ol class="plain">
+        <li>Нажмите <b>«Добавить в календарь»</b> и скопируйте ссылку кнопкой «Скопировать».</li>
+        <li><b>Яндекс Календарь:</b> откройте calendar.yandex.ru → шестерёнка «Настройки» → «Календари» → «Добавить календарь» → «По ссылке» → вставьте ссылку → «Добавить».</li>
+        <li><b>Другие приложения</b> (Samsung Calendar, Thunderbird и т.п.): в настройках найдите «Добавить календарь по URL» (или «Подписаться») и вставьте ссылку.</li>
+      </ol>
+      <p class="note">Подписка обновляется сама: если время сессий изменится, приложение подтянет новое расписание, обычно в течение суток.</p>
+    </div>
+  </details>
 
   <details>
     <summary>Все 24 этапа</summary>
